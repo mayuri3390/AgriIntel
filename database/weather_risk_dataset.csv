@@ -1,0 +1,43 @@
+crop,disease,temp_min,temp_max,humidity_min,humidity_max,rainfall_level,risk,weather_reason
+Tomato,Early Blight,24,30,70,90,Medium,High,"Warm temperature and high humidity support fungal growth"
+Tomato,Late Blight,18,25,85,100,High,High,"Cool wet conditions strongly favor late blight infection"
+Tomato,Bacterial Spot,25,32,75,95,Medium,Medium,"Warm and humid weather helps bacterial spread"
+Tomato,Powdery Mildew,20,28,60,80,Low,Medium,"Moderate temperature with dry-to-humid fluctuation supports mildew"
+Tomato,Leaf Curl Virus,25,35,50,80,Low,Medium,"Warm weather increases whitefly activity"
+Tomato,Fusarium Wilt,25,32,60,85,Low,Medium,"Warm soil and moisture stress increase wilt risk"
+
+Potato,Early Blight,22,30,65,85,Medium,Medium,"Warm humid weather increases leaf spot infection"
+Potato,Late Blight,16,24,85,100,High,High,"Cool and rainy weather is ideal for late blight"
+Potato,Soft Rot,20,30,80,100,High,High,"High moisture and wet soil increase tuber rot"
+Potato,Common Scab,18,28,40,65,Low,Medium,"Dry soil and moderate heat encourage scab development"
+Potato,Black Scurf,15,24,75,95,Medium,Medium,"Cool moist soil supports fungal growth"
+
+Rice,Rice Blast,20,28,80,100,High,High,"High humidity and rainfall increase blast disease risk"
+Rice,Bacterial Leaf Blight,25,34,75,95,High,High,"Rain splash and humid weather favor bacterial infection"
+Rice,Brown Spot,24,32,65,85,Medium,Medium,"Warm conditions with crop stress increase brown spot risk"
+Rice,Leaf Rust,20,30,75,90,Medium,Medium,"Humidity and moderate temperature support rust spread"
+Rice,Tungro Disease,25,35,60,85,Low,Medium,"Warm weather supports insect vector activity"
+
+Wheat,Leaf Rust,15,25,70,90,Medium,Medium,"Moderate temperature and humidity favor rust development"
+Wheat,Stripe Rust,10,20,75,95,Medium,High,"Cool and moist conditions strongly support stripe rust"
+Wheat,Stem Rust,18,30,65,85,Medium,Medium,"Warm humid conditions can trigger stem rust"
+Wheat,Powdery Mildew,12,22,70,90,Low,Medium,"Cool humid weather supports mildew spread"
+Wheat,Root Rot,20,30,80,100,High,High,"Excess moisture and poor drainage increase root disease"
+
+Maize,Northern Leaf Blight,18,27,75,95,Medium,Medium,"Cool humid conditions support leaf blight"
+Maize,Gray Leaf Spot,22,30,80,95,Medium,High,"High humidity and leaf wetness increase infection"
+Maize,Common Rust,16,25,70,90,Medium,Medium,"Moist weather favors rust spore spread"
+Maize,Stalk Rot,24,34,75,95,High,High,"Wet and hot conditions increase stalk weakening"
+Maize,Ear Rot,20,32,80,100,High,High,"Humidity and rainfall increase fungal ear infection"
+
+Cotton,Bacterial Blight,25,35,75,95,Medium,Medium,"Warm humid conditions support bacterial spread"
+Cotton,Leaf Curl Virus,26,38,50,80,Low,High,"Hot weather increases whitefly population"
+Cotton,Powdery Mildew,18,28,65,85,Low,Medium,"Dry-to-humid shifts favor powdery mildew"
+Cotton,Fusarium Wilt,24,32,65,90,Low,Medium,"Warm soil and stress increase wilt probability"
+Cotton,Boll Rot,22,32,80,100,High,High,"Wet weather increases boll infection"
+
+Sugarcane,Red Rot,24,32,75,95,High,High,"Humid rainy weather increases red rot spread"
+Sugarcane,Leaf Scald,25,35,65,85,Medium,Medium,"Warm weather and plant stress favor leaf scald"
+Sugarcane,Grassy Shoot Disease,26,36,60,85,Low,Medium,"Warm weather supports insect vector activity"
+Sugarcane,Rust,20,30,75,95,Medium,Medium,"Humidity and moderate temperature favor rust"
+Sugarcane,Root Rot,22,32,80,100,High,High,"Excess water and poor drainage increase root rot"

@@ -1,0 +1,5 @@
+POTATO_CLASSES = {
+    0: "Potato Early Blight",
+    1: "Potato Late Blight",
+    2: "Potato Healthy"
+}
