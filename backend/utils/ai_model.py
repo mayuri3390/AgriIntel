@@ -9,7 +9,6 @@ API_KEY = os.getenv("API_KEY")
 
 import requests
 print(API_KEY)
-# API_KEY = "AIzaSyArwETC3QE9LJySUJ5eGs0qgGOu-EDjMFw"
 
 URL = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={API_KEY}"
 
