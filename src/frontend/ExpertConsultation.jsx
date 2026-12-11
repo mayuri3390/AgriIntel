@@ -88,13 +88,13 @@ const ExpertConsultation = () => {
   const handleBooking = async () => {
     const currentUser = JSON.parse(localStorage.getItem("user"));
 
-    if (!selectedDate || !selectedSlot) {
+    if (!currentUser?.id || !selectedDate || !selectedSlot) {
       alert("Select date and time");
       return;
     }
 
     try {
-      await fetch("http://127.0.0.1:5000/book-appointment", {
+      const res = await fetch("http://127.0.0.1:5000/book-appointment", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
@@ -107,10 +107,18 @@ const ExpertConsultation = () => {
         }),
       });
 
-      setMessage("Appointment booked ✅");
-      setShowModal(false);
+      const data = await res.json();
+      if (res.ok) {
+        setMessage("Appointment booked ✅");
+        setShowModal(false);
+        setSelectedDate("");
+        setSelectedSlot("");
+      } else {
+        setMessage(data.error || "Failed to book appointment");
+      }
     } catch (err) {
       console.error(err);
+      setMessage("Server error while booking appointment");
     }
   };
 
@@ -347,18 +355,28 @@ const ExpertConsultation = () => {
                   {timeSlots.map((s) => (
                     <button key={s}
                       onClick={() => setSelectedSlot(s)}
-                      className="border p-2 rounded">
+                      className={`border p-2 rounded ${
+                        selectedSlot === s ? "bg-green-600 text-white border-green-600" : ""
+                      }`}>
                       {s}
                     </button>
                   ))}
                 </div>
 
-                <button
-                  onClick={handleBooking}
-                  className="mt-4 bg-green-600 text-white w-full p-2 rounded"
-                >
-                  Confirm
-                </button>
+                <div className="flex gap-2 mt-4">
+                  <button
+                    onClick={() => setShowModal(false)}
+                    className="bg-gray-100 hover:bg-gray-200 w-full p-2 rounded"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleBooking}
+                    className="bg-green-600 text-white w-full p-2 rounded"
+                  >
+                    Confirm
+                  </button>
+                </div>
               </div>
 
             </motion.div>

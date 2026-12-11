@@ -1,15 +1,22 @@
+import os
 import sqlite3
 
-DB_NAME = "agrointel.db"
+BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DB_NAME = os.path.join(BACKEND_DIR, "agrointel.db")
 
 
 def get_connection():
-
     conn = sqlite3.connect(DB_NAME)
-
     conn.row_factory = sqlite3.Row
-
     return conn
+
+
+def _ensure_column(cursor, table_name, column_name, column_def):
+    """Add a column to an existing SQLite table only if it is missing."""
+    cursor.execute(f"PRAGMA table_info({table_name})")
+    existing_cols = {row["name"] for row in cursor.fetchall()}
+    if column_name not in existing_cols:
+        cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_def}")
 
 
 # =====================================================
@@ -29,9 +36,11 @@ def init_db():
         name TEXT NOT NULL,
         email TEXT UNIQUE NOT NULL,
         password TEXT NOT NULL,
-        role TEXT NOT NULL
+        role TEXT NOT NULL,
+        specialization TEXT DEFAULT ''
     )
     """)
+    _ensure_column(cursor, "users", "specialization", "TEXT DEFAULT ''")
 
     # ---------------- AI CHAT HISTORY ----------------
     cursor.execute("""
@@ -84,11 +93,12 @@ def init_db():
         date TEXT,
         time TEXT,
         expert_id INTEGER,
-        meet_link TEXT,
+        meet_link TEXT DEFAULT '',
         status TEXT DEFAULT 'Pending',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
     """)
+    _ensure_column(cursor, "appointments", "meet_link", "TEXT DEFAULT ''")
 
     conn.commit()
 

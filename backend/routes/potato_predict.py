@@ -1,44 +1,34 @@
 from flask import Blueprint, request, jsonify
 
-from tensorflow.keras.preprocessing import image
-
-import numpy as np
-
 from potato_model_loader import potato_model
-
 from potato_labels import POTATO_CLASSES
-
+from utils.model_loader import predict_disease_image
+from utils.disease_info import disease_data
 
 potato_bp = Blueprint('potato_bp', __name__)
 
 
 @potato_bp.route('/predict-potato', methods=['POST'])
-
 def predict_potato():
+    try:
+        file = request.files.get('image') or request.files.get('file')
+        if not file or not file.filename:
+            return jsonify({"error": "No image uploaded"}), 400
 
-    file = request.files['image']
+        disease, confidence = predict_disease_image(potato_model, file, POTATO_CLASSES)
+        info = disease_data.get(disease, {})
 
-    filepath = "temp.jpg"
+        return jsonify({
+            "disease": disease,
+            "confidence": confidence,
+            "cause": info.get("cause", ""),
+            "symptoms": info.get("symptoms", ""),
+            "fertilizer": info.get("fertilizer", ""),
+            "medicine": info.get("medicine", ""),
+            "prevention": info.get("prevention", ""),
+            "severity": info.get("severity", ""),
+            "irrigation": info.get("irrigation", "")
+        })
 
-    file.save(filepath)
-
-    img = image.load_img(filepath, target_size=(224,224))
-
-    img_array = image.img_to_array(img)
-
-    img_array = np.expand_dims(img_array, axis=0)
-
-    img_array = img_array / 255.0
-
-    prediction = potato_model.predict(img_array)
-
-    class_index = np.argmax(prediction)
-
-    confidence = float(np.max(prediction))
-
-    result = POTATO_CLASSES[class_index]
-
-    return jsonify({
-        "disease": result,
-        "confidence": confidence
-    })
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500

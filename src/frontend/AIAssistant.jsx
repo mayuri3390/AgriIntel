@@ -26,148 +26,124 @@ const AIAssistant = () => {
   rain_chance: ""
 });
   const [selectedImage, setSelectedImage] = useState(null);
-
-const [predictionResult, setPredictionResult] = useState("");
-
-const [predictLoading, setPredictLoading] = useState(false);
+  const [selectedCrop, setSelectedCrop] = useState("");
 
   const chatEndRef = useRef(null);
 
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-
-      const fetchWeather = async () => {
-
+  const fetchHistory = async () => {
     try {
-
-      const res = await fetch(
-  "http://127.0.0.1:5000/weather-live",
-  {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      lat: 18.52,
-      lon: 73.85,
-    }),
-  }
-);
-
-      const data = await res.json();
-
-      // setWeather({
-      //   location: data.location,
-      //   temp: data.temperature,
-      //   condition: data.condition,
-      //   humidity: data.humidity
-      // });
-      setWeather({
-  city: data.city,
-  temperature: data.temperature,
-  humidity: data.humidity,
-  condition: data.condition,
-  wind: data.wind,
-  feels_like: data.feels_like,
-  rain_chance: data.rain_chance
-});
-      // FETCH RECENT CHATS
-      const historyRes = await fetch(
-      "http://127.0.0.1:5000/history"
-      );
-
-      const historyData = await historyRes.json();
-
-setRecentChats(historyData);
-
+      const historyRes = await fetch("http://127.0.0.1:5000/history");
+      if (historyRes.ok) {
+        const historyData = await historyRes.json();
+        setRecentChats(Array.isArray(historyData) ? historyData : []);
+      }
     } catch (error) {
-
       console.log(error);
     }
   };
 
-  fetchWeather();
+  useEffect(() => {
+    const fetchWeather = async () => {
+      try {
+        const res = await fetch("http://127.0.0.1:5000/weather-live", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            lat: 18.52,
+            lon: 73.85,
+          }),
+        });
+
+        const data = await res.json();
+        setWeather({
+          city: data.city,
+          temperature: data.temperature,
+          humidity: data.humidity,
+          condition: data.condition,
+          wind: data.wind,
+          feels_like: data.feels_like,
+          rain_chance: data.rain_chance,
+        });
+      } catch (error) {
+        console.log(error);
+      }
+    };
+
+    fetchWeather();
+    fetchHistory();
+  }, []);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
   // 🚀 SEND MESSAGE
-
   const handleSend = async () => {
-
-  // Prevent empty send
-  if (!question.trim() && !selectedImage) {
-    return;
-  }
-
-  setLoading(true);
-
-  // User message
-  setMessages(prev => [
-  ...prev,
-  {
-    sender: "user",
-    text:
-      question.trim() !== ""
-        ? question
-        : "📷 Uploaded crop image"
-  }
-]);
-
-  try {
-
-    // FormData for image + text
-    const formData = new FormData();
-
-    formData.append(
-  "message",
-  question ? question : ""
-);
-
-    // Add image if selected
-    if (selectedImage) {
-      formData.append("file", selectedImage);
+    if (!question.trim() && !selectedImage) {
+      return;
     }
 
-    // Send request
-    const res = await fetch(
-      "http://127.0.0.1:5000/assistant",
-      {
-        method: "POST",
-        body: formData
-      }
-    );
-
-    const data = await res.json();
-
-    // AI reply
-    setMessages(prev => [
-      ...prev,
-      {
-        sender: "ai",
-        text: data.reply
-      }
-    ]);
-
-    // Clear image
+    const currentQuestion = question;
+    const currentImage = selectedImage;
+    setQuestion("");
     setSelectedImage(null);
+    setLoading(true);
 
-  } catch (error) {
-
-    console.log(error);
-
-    setMessages(prev => [
+    setMessages((prev) => [
       ...prev,
       {
-        sender: "ai",
-        text: "⚠️ AI Assistant Error"
-      }
+        sender: "user",
+        text:
+          currentQuestion.trim() !== ""
+            ? currentQuestion
+            : `📷 Uploaded crop image (${currentImage?.name || "image"})`,
+      },
     ]);
-  }
 
-  // Clear input
-  setQuestion("");
+    try {
+      const formData = new FormData();
+      formData.append("message", currentQuestion || "");
+      if (user?.id) {
+        formData.append("user_id", String(user.id));
+      }
+      if (selectedCrop) {
+        formData.append("crop", selectedCrop);
+      }
+      if (currentImage) {
+        formData.append("file", currentImage);
+      }
 
-  setLoading(false);
-};
+      const res = await fetch("http://127.0.0.1:5000/assistant", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await res.json();
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          sender: "ai",
+          text: data.reply || data.error || "No response received.",
+        },
+      ]);
+      fetchHistory();
+    } catch (error) {
+      console.log(error);
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          sender: "ai",
+          text: "⚠️ AI Assistant Error",
+        },
+      ]);
+    }
+
+    setLoading(false);
+  };
 
 
   return (
@@ -377,28 +353,56 @@ setRecentChats(historyData);
   )}
 
   <div ref={chatEndRef}></div>
+</div>
 
-  <div className="bg-white rounded-2xl shadow-lg p-3 flex items-center gap-3 border border-green-200 mt-6">
+{selectedImage && (
+  <div className="mt-3 flex items-center gap-2 text-sm text-green-700 bg-green-50 border border-green-200 px-3 py-2 rounded-xl w-fit">
+    <span>📷 {selectedImage.name}</span>
+    <button
+      type="button"
+      onClick={() => setSelectedImage(null)}
+      className="text-red-500 font-bold ml-2"
+    >
+      ✕
+    </button>
+  </div>
+)}
+
+<div className="bg-white rounded-2xl shadow-lg p-3 flex items-center gap-3 border border-green-200 mt-4">
 
   {/* Upload Image */}
   <label className="cursor-pointer bg-green-100 hover:bg-green-200 px-4 py-2 rounded-xl text-sm font-medium text-green-700">
-
     📷 Upload
-
     <input
       type="file"
       accept="image/*"
       className="hidden"
-      onChange={(e) => setSelectedImage(e.target.files[0])}
+      onChange={(e) => {
+        if (e.target.files[0]) setSelectedImage(e.target.files[0]);
+        e.target.value = "";
+      }}
     />
-
   </label>
+
+  {/* Crop Selector for Image Scan */}
+  <select
+    value={selectedCrop}
+    onChange={(e) => setSelectedCrop(e.target.value)}
+    className="border border-gray-200 rounded-xl px-2 py-2 text-sm text-gray-700 bg-gray-50"
+  >
+    <option value="">Auto Crop</option>
+    <option value="tomato">Tomato</option>
+    <option value="potato">Potato</option>
+  </select>
 
   {/* Message Input */}
   <input
     type="text"
     value={question}
     onChange={(e) => setQuestion(e.target.value)}
+    onKeyDown={(e) => {
+      if (e.key === "Enter" && !loading) handleSend();
+    }}
     placeholder="Ask about disease, fertilizer, irrigation..."
     className="flex-1 outline-none bg-transparent text-gray-700"
   />
@@ -406,12 +410,11 @@ setRecentChats(historyData);
   {/* Send Button */}
   <button
     onClick={handleSend}
-    className="bg-green-500 hover:bg-green-600 text-white px-5 py-2 rounded-full"
+    disabled={loading}
+    className="bg-green-500 hover:bg-green-600 text-white px-5 py-2 rounded-full disabled:opacity-60"
   >
     ➤
   </button>
-
-</div>
 
 </div>
 

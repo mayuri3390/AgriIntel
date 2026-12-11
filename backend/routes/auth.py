@@ -9,12 +9,13 @@ auth_bp = Blueprint('auth', __name__)
 def register():
     conn = None
     try:
-        data = request.get_json()
+        data = request.get_json() or {}
 
         name = data.get('name')
         email = data.get('email')
         password = data.get('password')
         role = data.get('role')
+        specialization = data.get('specialization', '')
 
         if not name or not email or not password or not role:
             return jsonify({"error": "All fields are required"}), 400
@@ -23,9 +24,9 @@ def register():
         cursor = conn.cursor()
 
         cursor.execute("""
-            INSERT INTO users (name, email, password, role)
-            VALUES (?, ?, ?, ?)
-        """, (name, email, password, role))
+            INSERT INTO users (name, email, password, role, specialization)
+            VALUES (?, ?, ?, ?, ?)
+        """, (name, email, password, role, specialization))
 
         conn.commit()
 
@@ -46,11 +47,15 @@ def register():
 # ---------------- LOGIN ----------------
 @auth_bp.route('/login', methods=['POST'])
 def login():
+    conn = None
     try:
-        data = request.get_json()
+        data = request.get_json() or {}
 
         email = data.get("email")
         password = data.get("password")
+
+        if not email or not password:
+            return jsonify({"error": "Email and password are required"}), 400
 
         conn = get_connection()
         cursor = conn.cursor()
@@ -59,9 +64,11 @@ def login():
         user = cursor.fetchone()
 
         if user and user["password"] == password:
+            user_data = dict(user)
+            user_data.pop("password", None)
             return jsonify({
                 "message": "Login successful",
-                "user": dict(user)
+                "user": user_data
             }), 200
         else:
             return jsonify({"error": "Invalid email or password"}), 401
@@ -69,6 +76,10 @@ def login():
     except Exception as e:
         print("LOGIN ERROR:", e)
         return jsonify({"error": str(e)}), 500
+
+    finally:
+        if conn:
+            conn.close()
 
 # ---------------- Get all experts ----------------
 @auth_bp.route('/experts', methods=['GET'])
@@ -79,7 +90,8 @@ def get_experts():
         cursor = conn.cursor()
 
         cursor.execute("""
-            SELECT id, name, email FROM users
+            SELECT id, name, email, COALESCE(specialization, '') AS specialization
+            FROM users
             WHERE role = 'expert'
         """)
 

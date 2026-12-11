@@ -51,13 +51,10 @@ const fetchWeather = async (lat, lon) => {
 
     setAdvice(data.advice);
 
-    // ✅ ADD THIS BLOCK
-    setStats({
-      diagnoses: data.diagnoses,
-      experts: data.experts,
-      cropScore: data.cropScore,
-      weatherStatus: data.weatherStatus
-    });
+    setStats((prev) => ({
+      ...prev,
+      weatherStatus: data.weatherStatus || "Live"
+    }));
 
   } catch {
 
@@ -70,6 +67,10 @@ const fetchWeather = async (lat, lon) => {
 };
 
   const getLocation = () => {
+    if (!navigator.geolocation) {
+      fetchWeather(18.5204, 73.8567);
+      return;
+    }
     navigator.geolocation.getCurrentPosition(
       (pos) => fetchWeather(pos.coords.latitude, pos.coords.longitude),
       () => fetchWeather(18.5204, 73.8567)
@@ -79,19 +80,20 @@ const fetchWeather = async (lat, lon) => {
   // ---------------- STATS ----------------
   const fetchStats = async () => {
     try {
-      const user = JSON.parse(localStorage.getItem("user"));
+      const savedUser = JSON.parse(localStorage.getItem("user"));
+      if (!savedUser?.id) return;
 
       const res = await fetch(
-        `http://127.0.0.1:5000/dashboard-stats?user_id=${user.id}`
+        `http://127.0.0.1:5000/dashboard-stats?user_id=${savedUser.id}`
       );
 
       const data = await res.json();
 
       setStats((prev) => ({
         ...prev,
-        diagnoses: data.diagnoses,
-        experts: data.experts,
-        cropScore: data.crop_score,
+        diagnoses: data.diagnoses ?? 0,
+        experts: data.experts ?? 0,
+        cropScore: data.crop_score ?? 0,
       }));
     } catch (err) {
       console.error(err);
@@ -99,12 +101,13 @@ const fetchWeather = async (lat, lon) => {
   };
 
   useEffect(() => {
-
-  getLocation();
-
-  fetchStats();
-
-}, []);
+    const savedLang = localStorage.getItem("lang");
+    if (savedLang && savedLang !== i18n.language) {
+      i18n.changeLanguage(savedLang);
+    }
+    getLocation();
+    fetchStats();
+  }, []);
 
 
   return (
@@ -164,6 +167,7 @@ const fetchWeather = async (lat, lon) => {
           </h2>
 
           <select
+            value={i18n.language}
             onChange={(e) => {
               i18n.changeLanguage(e.target.value);
               localStorage.setItem("lang", e.target.value);
@@ -266,11 +270,11 @@ const fetchWeather = async (lat, lon) => {
       {/* ADVICE */}
       <div className="bg-green-500/80 backdrop-blur-md p-5 rounded-3xl min-w-[170px]">
         <p className="text-lg font-semibold">
-          {advice}
+          {t("smart_advice")}
         </p>
 
         <p className="text-sm mt-1">
-          {advice}
+          {advice || t("loading")}
         </p>
       </div>
 

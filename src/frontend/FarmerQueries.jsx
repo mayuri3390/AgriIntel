@@ -16,13 +16,16 @@ const FarmerQueries = () => {
   const fetchQueries = async () => {
     try {
       const currentUser = JSON.parse(localStorage.getItem("user"));
+      if (!currentUser?.id) return;
 
       const res = await fetch(
         `http://127.0.0.1:5000/farmer-queries?expert_id=${currentUser.id}`
       );
 
       const data = await res.json();
-      setQueries(data);
+      if (Array.isArray(data)) {
+        setQueries(data);
+      }
     } catch (err) {
       console.error(err);
     }

@@ -72,20 +72,16 @@ def weather_live():
             )
 
         return jsonify({
-    "city": result["city"],
-    "temperature": temp,
-    "humidity": humidity,
-    "condition": condition,
-    "wind": result.get("wind", 12),
-    "feels_like": result.get("feels_like", temp),
-    "rain_chance": result.get("rain_chance", 20),
-    "advice": advice,
-
-    "diagnoses": 15,
-    "experts": 6,
-    "cropScore": 92,
-    "weatherStatus": "Live"
-})
+            "city": city,
+            "temperature": temp,
+            "humidity": humidity,
+            "condition": condition,
+            "wind": wind,
+            "feels_like": result.get("feels_like", temp),
+            "rain_chance": result.get("rain_chance", 20),
+            "advice": advice,
+            "weatherStatus": "Live"
+        })
 
     except Exception as e:
 

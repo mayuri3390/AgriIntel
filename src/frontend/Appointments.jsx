@@ -37,6 +37,7 @@ const Appointments = () => {
               "user"
             )
           );
+        if (!currentUser?.id) return;
 
         const res =
           await fetch(
@@ -46,9 +47,9 @@ const Appointments = () => {
         const data =
           await res.json();
 
-        setAppointments(
-          data
-        );
+        if (Array.isArray(data)) {
+          setAppointments(data);
+        }
       } catch (err) {
         console.error(
           "Error fetching appointments:",
@@ -362,15 +363,17 @@ const Appointments = () => {
                     {a.status ===
                     "Pending" ? (
                       <div className="flex flex-wrap gap-3">
-                        <a
-  href={a.meet_link}
-  target="_blank"
-  rel="noreferrer"
->
-  <button className="bg-green-600 hover:bg-green-700 text-white px-5 py-3 rounded-xl shadow">
-    Google Meet
-  </button>
-</a>
+                        {a.meet_link && (
+                          <a
+                            href={a.meet_link}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            <button className="bg-green-600 hover:bg-green-700 text-white px-5 py-3 rounded-xl shadow">
+                              Google Meet
+                            </button>
+                          </a>
+                        )}
 
                         <button
                           onClick={() =>

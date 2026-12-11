@@ -13,7 +13,7 @@ def get_weather(city):
             f"?q={city}&appid={API_KEY}&units=metric"
         )
 
-        response = requests.get(url)
+        response = requests.get(url, timeout=10)
         data = response.json()
 
         print("City Weather:", data)
@@ -47,7 +47,7 @@ def get_weather_by_location(lat, lon):
             f"?lat={lat}&lon={lon}&appid={API_KEY}&units=metric"
         )
 
-        response = requests.get(url)
+        response = requests.get(url, timeout=10)
         data = response.json()
 
         print("Live Weather:", data)

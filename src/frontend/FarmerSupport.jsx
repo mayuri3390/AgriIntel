@@ -42,8 +42,8 @@ const FarmerSupport = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!crop || !query) {
-      alert("Please fill all fields");
+    if (!crop || !query || !selectedExpert) {
+      alert("Please fill all fields and select an expert");
       return;
     }
 
@@ -57,7 +57,8 @@ const FarmerSupport = () => {
           user_id: user?.id,
           farmer_name: user?.name,
           crop,
-          query
+          query,
+          expert_id: selectedExpert
         })
       });
 
@@ -67,6 +68,7 @@ const FarmerSupport = () => {
         setMessage("Query submitted successfully!");
         setCrop("");
         setQuery("");
+        setSelectedExpert("");
         fetchMyQueries();
       } else {
         setMessage(data.error || "Failed to submit query");

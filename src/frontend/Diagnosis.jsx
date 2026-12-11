@@ -15,6 +15,7 @@ const Diagnosis = () => {
   const [submittedSymptoms, setSubmittedSymptoms] = useState("");
   const [submittedCrop, setSubmittedCrop] = useState("");
   const [diagnosisResult, setDiagnosisResult] = useState(null);
+  const [errorMsg, setErrorMsg] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const handleImageUpload = (e) => {
@@ -23,32 +24,95 @@ const Diagnosis = () => {
     if (file) {
       setImage(file);
       setImagePreview(URL.createObjectURL(file));
+      setErrorMsg("");
     }
   };
 
-  const handleAnalyze = () => {
-    if (!crop || !symptoms) {
-      alert("Please select crop and enter symptoms");
+  const handleAnalyze = async () => {
+    const supportsImageModel = crop === "Tomato" || crop === "Potato";
+    if (!crop) {
+      setErrorMsg("Please select a crop.");
+      return;
+    }
+    if (!image && !symptoms.trim()) {
+      setErrorMsg(
+        supportsImageModel
+          ? "Please upload a leaf image or describe symptoms."
+          : "Please enter symptoms for diagnosis."
+      );
       return;
     }
 
+    setErrorMsg("");
+    setDiagnosisResult(null);
     setLoading(true);
     setSubmittedCrop(crop);
-    setSubmittedSymptoms(symptoms);
+    setSubmittedSymptoms(symptoms || (image ? "Leaf image uploaded for AI scan" : ""));
 
-    setTimeout(() => {
-      setDiagnosisResult({
-        problem: "Nitrogen Deficiency",
-        cause:
-          "Insufficient nitrogen in soil causes yellowing of older leaves and weak plant growth.",
-        treatment:
-          "Apply urea fertilizer in recommended dosage. Add compost or nitrogen-rich organic matter.",
-        yieldImpact: "+12% with proper treatment",
-        confidence: "92%",
-      });
+    try {
+      let data;
 
+      if (image && crop === "Tomato") {
+        const formData = new FormData();
+        formData.append("file", image);
+        const res = await fetch("http://127.0.0.1:5000/predict", {
+          method: "POST",
+          body: formData,
+        });
+        data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Tomato prediction failed");
+
+        setDiagnosisResult({
+          problem: data.disease,
+          cause: data.cause,
+          treatment: `${data.medicine} ${data.fertilizer}`.trim(),
+          yieldImpact: `Severity: ${data.severity || "Unknown"} | Irrigation: ${data.irrigation || "Monitor crop"}`,
+          confidence: `${data.confidence}%`,
+        });
+      } else if (image && crop === "Potato") {
+        const formData = new FormData();
+        formData.append("image", image);
+        const res = await fetch("http://127.0.0.1:5000/predict-potato", {
+          method: "POST",
+          body: formData,
+        });
+        data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Potato prediction failed");
+
+        setDiagnosisResult({
+          problem: data.disease,
+          cause: data.cause || "Detected by Potato Leaf AI model.",
+          treatment: `${data.medicine || ""} ${data.fertilizer || ""}`.trim() || data.prevention || "Follow recommended fungicide and field hygiene.",
+          yieldImpact: `Severity: ${data.severity || "Check field"} | Irrigation: ${data.irrigation || "Monitor moisture"}`,
+          confidence: `${data.confidence}%`,
+        });
+      } else {
+        const res = await fetch("http://127.0.0.1:5000/diagnose", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            crop,
+            symptoms: symptoms.trim() || `${crop} leaf issue`,
+            user_id: user?.id,
+          }),
+        });
+        data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Diagnosis failed");
+
+        setDiagnosisResult({
+          problem: data.disease,
+          cause: data.cause,
+          treatment: data.medicine,
+          yieldImpact: `Severity: ${data.severity} | Expected yield protection: ${data.expected_yield_gain}`,
+          confidence: `${data.confidence}%`,
+        });
+      }
+    } catch (err) {
+      console.error("Diagnosis error:", err);
+      setErrorMsg(err.message || "Unable to connect to AgroIntel backend.");
+    } finally {
       setLoading(false);
-    }, 2200);
+    }
   };
 
   const handleReset = () => {
@@ -59,6 +123,7 @@ const Diagnosis = () => {
     setSubmittedCrop("");
     setSubmittedSymptoms("");
     setDiagnosisResult(null);
+    setErrorMsg("");
   };
 
   const menuItems = [
@@ -269,6 +334,12 @@ const Diagnosis = () => {
               Reset
             </button>
           </div>
+
+          {errorMsg && (
+            <div className="mt-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm">
+              {errorMsg}
+            </div>
+          )}
         </motion.div>
 
         {/* User Query Summary */}

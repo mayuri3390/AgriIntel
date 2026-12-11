@@ -27,12 +27,14 @@ const History = () => {
   const fetchMyQueries = async () => {
     try {
       const savedUser = JSON.parse(localStorage.getItem("user"));
+      if (!savedUser?.id) return;
 
       const res = await fetch(
         `http://127.0.0.1:5000/my-queries/${savedUser.id}`
       );
 
       const data = await res.json();
+      if (!Array.isArray(data)) return;
 
       const formatted = data.map((q) => ({
         date: q.created_at,

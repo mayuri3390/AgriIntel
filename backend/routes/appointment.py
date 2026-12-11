@@ -1,3 +1,4 @@
+import uuid
 from flask import Blueprint, request, jsonify
 from models.db import get_connection
 
@@ -8,7 +9,7 @@ appointment_bp = Blueprint("appointment", __name__)
 def book_appointment():
     conn = None
     try:
-        data = request.get_json()
+        data = request.get_json() or {}
 
         user_id = data.get("user_id")
         farmer_name = data.get("farmer_name")
@@ -20,17 +21,22 @@ def book_appointment():
         if not all([user_id, farmer_name, issue, date, time]):
             return jsonify({"error": "All fields required"}), 400
 
+        meet_link = f"https://meet.google.com/{uuid.uuid4().hex[:10]}"
+
         conn = get_connection()
         cursor = conn.cursor()
 
         cursor.execute("""
-            INSERT INTO appointments (user_id, farmer_name, issue, date, time)
-            VALUES (?, ?, ?, ?, ?)
-        """, (user_id, farmer_name, issue, date, time))
+            INSERT INTO appointments (user_id, farmer_name, issue, date, time, expert_id, meet_link)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (user_id, farmer_name, issue, date, time, expert_id, meet_link))
 
         conn.commit()
 
-        return jsonify({"message": "Appointment booked successfully"}), 201
+        return jsonify({
+            "message": "Appointment booked successfully",
+            "meet_link": meet_link
+        }), 201
 
     except Exception as e:
         print("BOOK ERROR:", e)
@@ -46,16 +52,22 @@ def book_appointment():
 def get_appointments():
     conn = None
     try:
-        expert_id = request.args.get("expert_id")   # ✅ GET EXPERT ID
+        expert_id = request.args.get("expert_id")
 
         conn = get_connection()
         cursor = conn.cursor()
 
-        cursor.execute("""
-            SELECT * FROM appointments
-            WHERE expert_id = ?
-            ORDER BY date DESC
-        """, (expert_id,))
+        if expert_id:
+            cursor.execute("""
+                SELECT * FROM appointments
+                WHERE expert_id = ?
+                ORDER BY date DESC, created_at DESC
+            """, (expert_id,))
+        else:
+            cursor.execute("""
+                SELECT * FROM appointments
+                ORDER BY date DESC, created_at DESC
+            """)
 
         data = [dict(row) for row in cursor.fetchall()]
         return jsonify(data), 200

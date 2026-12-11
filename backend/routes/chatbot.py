@@ -1,26 +1,20 @@
 from flask import Blueprint, request, jsonify
-from utils.ai_model import ask_ai
-# from google import genai
-# import google.generativeai as genai
+from utils.ai_model import call_gemini, extract_crop
+from utils.weather import API_KEY as WEATHER_FALLBACK_KEY
+import re
 import requests
 import os
 from deep_translator import GoogleTranslator
 from utils.rag_engine import load_db, similarity_search
 from models.db import get_connection
-from deep_translator import GoogleTranslator
-
 from dotenv import load_dotenv
-import os
 
-load_dotenv()
+BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+load_dotenv(dotenv_path=os.path.join(BACKEND_DIR, ".env"), override=False)
 
-WEATHER_API_KEY = os.getenv("WEATHER_API_KEY")
-
-
+WEATHER_API_KEY = os.getenv("WEATHER_API_KEY") or WEATHER_FALLBACK_KEY
 
 chatbot = Blueprint("chatbot", __name__)
-
-
 
 load_db()
 
@@ -66,7 +60,7 @@ def translate_from_english(text, target_lang):
 def get_weather(lat, lon):
     try:
         url = f"https://api.openweathermap.org/data/2.5/weather?lat={lat}&lon={lon}&appid={WEATHER_API_KEY}&units=metric"
-        data = requests.get(url).json()
+        data = requests.get(url, timeout=10).json()
 
         return {
             "city": data.get("name", "Unknown"),
@@ -85,6 +79,13 @@ def get_weather(lat, lon):
         }
 
 
+def _strip_heading_prefix(line, heading):
+    """Strip markdown/emoji heading prefix and return any inline text after ':'."""
+    cleaned = re.sub(r"^[\s*#🌱💡⚠•\-]+", "", line).strip()
+    pattern = rf"^{heading}\s*:?\s*"
+    return re.sub(pattern, "", cleaned, flags=re.IGNORECASE).strip()
+
+
 def format_ai_response(text):
     try:
         problem = ""
@@ -94,46 +95,61 @@ def format_ai_response(text):
         lines = text.split("\n")
         current_section = ""
 
-        for line in lines:
-            line = line.strip()
-
+        for raw_line in lines:
+            line = raw_line.strip()
             if not line:
                 continue
 
-            # Detect sections
-            if "problem" in line.lower():
+            lower_clean = re.sub(r"[*_#🌱💡⚠]", "", line).strip().lower()
+
+            if lower_clean.startswith("problem"):
                 current_section = "problem"
+                inline = _strip_heading_prefix(line, "problem")
+                if inline:
+                    problem = inline
                 continue
 
-            elif "solution" in line.lower():
+            if lower_clean.startswith("solution"):
                 current_section = "solution"
+                inline = _strip_heading_prefix(line, "solution")
+                if inline:
+                    solution.append(inline)
                 continue
 
-            elif "advice" in line.lower():
+            if lower_clean.startswith("advice"):
                 current_section = "advice"
+                inline = _strip_heading_prefix(line, "advice")
+                if inline:
+                    advice += (" " if advice else "") + inline
                 continue
 
-            # Fill data based on section
             if current_section == "problem" and not problem:
                 problem = line
-
             elif current_section == "solution":
-                if line.startswith("✔") or line.startswith("-") or line.startswith("•"):
-                    solution.append(line.replace("✔", "").replace("-", "").replace("•", "").strip())
-
+                item = re.sub(r"^(?:[✔➤\-•*]|\d+[.)])\s*", "", line).strip()
+                if item:
+                    solution.append(item)
             elif current_section == "advice":
-                advice += " " + line
+                advice += (" " if advice else "") + line
 
-        # 🔥 fallback if AI didn't give problem
-        if not problem:
-            problem = "Plant stress due to weather or nutrient issue"
+        # Preserve actual AI text instead of replacing with fixed hardcoded strings
+        if not problem and not solution and not advice:
+            non_empty = [l.strip() for l in lines if l.strip()]
+            if non_empty:
+                problem = non_empty[0]
+                for extra in non_empty[1:]:
+                    cleaned_item = re.sub(r"^(?:[✔➤\-•*]|\d+[.)])\s*", "", extra).strip()
+                    if cleaned_item:
+                        solution.append(cleaned_item)
+                advice = non_empty[-1] if len(non_empty) > 1 else non_empty[0]
 
-        # 🔥 fallback if no advice
-        if not advice:
-            advice = "Monitor plants regularly and adjust watering & care based on weather."
+        if not problem and solution:
+            problem = solution[0]
+        if not advice and solution:
+            advice = solution[-1]
 
         return {
-            "problem": problem,
+            "problem": problem.strip(),
             "solution": solution,
             "advice": advice.strip()
         }
@@ -145,10 +161,7 @@ def format_ai_response(text):
             "solution": [],
             "advice": text
         }
-    
 
-
-from models.db import get_connection
 
 def save_chat(user_id, question, answer):
     conn = get_connection()
@@ -171,30 +184,37 @@ def get_last_context(user_id, current_question):
         SELECT question, answer 
         FROM ai_chat_history
         WHERE user_id = ?
-        ORDER BY created_at DESC
+        ORDER BY id DESC
         LIMIT 1
     """, (user_id,))
 
     row = cursor.fetchone()
     conn.close()
 
-    if row and is_related(row["question"], current_question):
+    if row and row["question"] and is_related(row["question"], current_question):
         return f"""
 Previous Question: {row['question']}
 Previous Answer: {row['answer']}
 """
-    return ""   # ❌ ignore if not related
+    return ""
 
 
 def is_related(prev_q, current_q):
-    keywords = ["leaf", "crop", "yellow", "spot", "disease", "rice", "tomato"]
+    stopwords = {
+        "what", "when", "where", "which", "how", "why", "can", "should", "the",
+        "and", "for", "with", "this", "that", "from", "into", "about", "your",
+        "are", "is", "in", "on", "to", "of", "my", "i", "a", "an", "do"
+    }
+    prev_words = {w for w in re.findall(r"[a-z]+", prev_q.lower()) if len(w) > 2 and w not in stopwords}
+    curr_words = {w for w in re.findall(r"[a-z]+", current_q.lower()) if len(w) > 2 and w not in stopwords}
 
-    prev_q = prev_q.lower()
-    current_q = current_q.lower()
+    if prev_words & curr_words:
+        return True
 
-    match_count = sum(1 for k in keywords if k in prev_q and k in current_q)
+    follow_up_phrases = ("it", "this", "that", "they", "them", "more", "next", "how much", "what else")
+    curr_lower = current_q.lower()
+    return len(curr_words) <= 3 and any(p in curr_lower for p in follow_up_phrases)
 
-    return match_count >= 2
 
 def get_last_memory(user_id):
     conn = get_connection()
@@ -204,7 +224,7 @@ def get_last_memory(user_id):
         SELECT crop, issue, recommendation
         FROM crop_memory
         WHERE user_id = ?
-        ORDER BY last_updated DESC
+        ORDER BY id DESC
         LIMIT 1
     """, (user_id,))
 
@@ -213,56 +233,52 @@ def get_last_memory(user_id):
 
     return row
 
+
 # -----------------------------
 # 🤖 CHATBOT ROUTE
 # -----------------------------
 @chatbot.route("/chatbot", methods=["POST"])
-
 def chat():
     try:
-        data = request.get_json()
-        user_id = data.get("user_id")
+        data = request.get_json(silent=True) or {}
+        print("Incoming:", data)
+
+        original_question = (data.get("message") or "").strip()
+        if not original_question:
+            return jsonify({
+                "error": "Message is required.",
+                "reply": {
+                    "problem": "No question provided.",
+                    "solution": [],
+                    "advice": "Please enter an agriculture-related question."
+                }
+            }), 400
+
+        user_id = data.get("user_id") or 1
+        lat = data.get("lat") or 18.52   # fallback Pune
+        lon = data.get("lon") or 73.85
+        user_lang = data.get("language", "en")
+
         last_memory = get_last_memory(user_id)
-
         context_memory = ""
-
         if last_memory:
             context_memory = f"""
         Previous Farmer Data:
         Crop: {last_memory['crop']}
-         Issue: {last_memory['issue']}
+        Issue: {last_memory['issue']}
         Previous Advice: {last_memory['recommendation']}
         """
 
-        print("Incoming:", data)  # DEBUG
-
-        original_question = data.get("message")
-        lat = data.get("lat") or 18.52   # fallback Pune
-        lon = data.get("lon") or 73.85
-
-        user_lang = data.get("language", "en")
-
-        user_id = data.get("user_id", 1)
         question = translate_to_english(original_question) if user_lang != "en" else original_question
         chat_context = get_last_context(user_id, question)
         context_memory = context_memory + chat_context
-
 
         # 🌦 Weather
         weather = get_weather(lat, lon)
 
         # 🔍 RAG
         docs = similarity_search(question, k=3)
-        context = "\n".join(docs)
-
-        # 🌐 Language mapping
-        lang_map = {
-            "en": "English",
-            "hi": "Hindi",
-            "mr": "Marathi"
-        }
-
-        response_lang = lang_map.get(user_lang, "English")
+        rag_context = "\n".join(doc for doc in docs if doc)
 
         # 🤖 Prompt
         prompt = f"""
@@ -273,6 +289,9 @@ Farmer Question:
 
 {context_memory}
 
+Agriculture Knowledge Base (RAG Context):
+{rag_context}
+
 Location: {weather['city']}
 
 Weather:
@@ -281,21 +300,18 @@ Humidity: {weather['humidity']}%
 Condition: {weather['condition']}
 
 Instructions:
-- If question is related to previous problem → continue solution
-- If new question → answer fresh
-- Answer in VERY SIMPLE language
-- Use SHORT sentences
-- Use bullet points (✔ or ➤)
-- Max 5–6 points only
-- Focus on practical solution
-- Avoid technical words
-- Always connect with weather
-- Be farmer friendly
+- Answer dynamically based on the farmer's exact question.
+- If question is related to previous problem -> continue solution.
+- If new question -> answer fresh.
+- Use simple, farmer-friendly English and short sentences.
+- Use bullet points (✔) in Solution (max 5-6 points).
+- Connect advice with the current weather and RAG knowledge when relevant.
+- Avoid unsupported chemical pesticide or fertilizer dosages; recommend following product labels, soil testing, and consulting a local agricultural expert when needed.
 
-Format like this:
+Format strictly like this:
 
 🌱 Problem:
-(one line)
+(one clear line describing the issue or topic)
 
 💡 Solution:
 ✔ Step 1
@@ -303,40 +319,50 @@ Format like this:
 ✔ Step 3
 
 ⚠ Advice:
-(one or two lines ONLY)
-
-Keep response clean and easy for farmers.
+(one or two lines with weather/soil-testing/expert guidance)
 """
 
-        response_en = ask_ai(prompt)
-        # 🤖 Gemini API CALL
-        # response = client.models.generate_content(
-        #     model="gemini-2.5-flash",
-        #     contents=prompt
-        # )
+        ok, response_en, error_msg = call_gemini(prompt)
+        if not ok:
+            return jsonify({
+                "location": weather["city"],
+                "temperature": weather["temp"],
+                "condition": weather["condition"],
+                "humidity": weather["humidity"],
+                "error": error_msg,
+                "reply": error_msg,
+                "language": user_lang
+            }), 502
 
-        # if hasattr(response, "text") and response.text:
-        #     response_en = response.text
-        # else:
-        #     response_en = "No response generated from AI." 
+        formatted_response = format_ai_response(response_en)
 
-        # 🌐 Translate back
-        final_response = (
-            translate_from_english(response_en, user_lang)
-            if user_lang != "en"
-            else response_en
+        # Translate structured fields after parsing so headings are never broken
+        if user_lang != "en":
+            formatted_response = {
+                "problem": translate_from_english(formatted_response["problem"], user_lang)
+                if formatted_response["problem"] else "",
+                "solution": [
+                    translate_from_english(item, user_lang)
+                    for item in formatted_response["solution"]
+                ],
+                "advice": translate_from_english(formatted_response["advice"], user_lang)
+                if formatted_response["advice"] else "",
+            }
+
+        saved_summary = (
+            f"Problem: {formatted_response['problem']} | "
+            f"Solution: {'; '.join(formatted_response['solution'])} | "
+            f"Advice: {formatted_response['advice']}"
         )
-        formatted_response = format_ai_response(final_response)
+        save_chat(user_id, question, saved_summary)
 
-        save_chat(user_id, question, final_response)
-
+        detected_crop = extract_crop(question) or "General"
         save_farmer_memory(
             user_id,
-            crop=question,
+            crop=detected_crop,
             issue=question,
-            recommendation=str(final_response)[:200]
-        ) 
-
+            recommendation=saved_summary[:200]
+        )
 
         return jsonify({
             "location": weather["city"],
@@ -346,10 +372,10 @@ Keep response clean and easy for farmers.
             "reply": formatted_response,
             "language": user_lang
         })
-     
 
     except Exception as e:
         print("🔥 CHATBOT ERROR:", str(e))
         return jsonify({
+            "error": str(e),
             "reply": "AI service unavailable. Please try again."
         }), 500

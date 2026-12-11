@@ -13,12 +13,11 @@ const ExpertDashboard = () => {
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
 const fetchAppointments = async () => {
-
+  if (!user?.id) return;
   try {
 
     const response = await fetch(
-      // "http://127.0.0.1:5000/appointments?expert_id=1"
-      `http://127.0.0.1:5000/appointments?expert_id=${user?.id}`
+      `http://127.0.0.1:5000/appointments?expert_id=${user.id}`
     );
 
     const data = await response.json();
@@ -37,10 +36,10 @@ const fetchAppointments = async () => {
 };
 
   const fetchQueries = async () => {
+    if (!user?.id) return;
     try {
-      // const response = await fetch("http://127.0.0.1:5000/farmer-queries");
       const response = await fetch(
-  `http://127.0.0.1:5000/farmer-queries?expert_id=${user?.id}`
+  `http://127.0.0.1:5000/farmer-queries?expert_id=${user.id}`
 );
       const data = await response.json();
 
@@ -56,9 +55,11 @@ const fetchAppointments = async () => {
   };
 
   useEffect(() => {
-    fetchQueries();
-     fetchAppointments();
-  }, []);
+    if (user?.id) {
+      fetchQueries();
+      fetchAppointments();
+    }
+  }, [user?.id]);
 
   const menuItems = [
     ["📊 Dashboard", "/expert-dashboard"],

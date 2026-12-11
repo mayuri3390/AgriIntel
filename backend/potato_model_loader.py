@@ -1,31 +1,9 @@
 import os
-os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'
+from utils.model_loader import build_efficientnet_classifier
 
-from tensorflow.keras.applications import EfficientNetB0
-from tensorflow.keras.layers import Dense, GlobalAveragePooling2D
-from tensorflow.keras.models import Model
+BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+POTATO_WEIGHTS_PATH = os.path.join(BACKEND_DIR, "models", "potato.weights.h5")
 
 print("Loading Potato AI Model...")
-
-base_model = EfficientNetB0(
-    weights='imagenet',
-    include_top=False,
-    input_shape=(224,224,3)
-)
-
-base_model.trainable = False
-
-x = GlobalAveragePooling2D()(base_model.output)
-
-x = Dense(128, activation='relu')(x)
-
-output = Dense(3, activation='softmax')(x)
-
-potato_model = Model(
-    inputs=base_model.input,
-    outputs=output
-)
-
-potato_model.load_weights("models/potato.weights.h5")
-
-print("✅ Potato Model Loaded Successfully")
+potato_model = build_efficientnet_classifier(3, POTATO_WEIGHTS_PATH)
+print("Potato Model Loaded Successfully")

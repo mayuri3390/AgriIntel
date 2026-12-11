@@ -1,32 +1,14 @@
-import os
-import numpy as np
-
 from flask import Blueprint, request, jsonify
 
-from tensorflow.keras.preprocessing import image
-from utils.model_loader import tomato_model
+from utils.model_loader import tomato_model, predict_disease_image
+from utils.disease_info import disease_data
 from potato_model_loader import potato_model
-from models.db import get_last_chat
+from models.db import get_last_chat, save_ai_chat
 from potato_labels import POTATO_CLASSES
-from tensorflow.keras.applications.efficientnet import preprocess_input
-from utils.ai_model import ask_ai
-from models.db import save_ai_chat
-
-# assistant_bp = Blueprint("assistant", __name__)
-
-# # Disease labels
-# class_names = [
-#     "Tomato Early Blight",
-#     "Tomato Late Blight",
-#     "Tomato Leaf Mold",
-#     "Healthy Tomato"
-# ]
+from utils.ai_model import call_gemini, extract_crop, get_crop_memory, save_crop_memory
+from utils.rag_engine import similarity_search
 
 assistant_bp = Blueprint("assistant", __name__)
-
-# =====================================================
-# OLD TOMATO MODEL CLASSES
-# =====================================================
 
 tomato_classes = [
     "Tomato Early Blight",
@@ -36,69 +18,87 @@ tomato_classes = [
 ]
 
 
+def _format_disease_fallback(disease, confidence):
+    info = disease_data.get(disease, {})
+    return (
+        f"Detected Disease: {disease} ({confidence}% confidence)\n\n"
+        f"Cause: {info.get('cause', 'Fungal or environmental crop stress.')}\n"
+        f"Symptoms: {info.get('symptoms', 'Visible leaf discoloration or spots.')}\n"
+        f"Recommended Medicine: {info.get('medicine', 'Consult local agri officer.')}\n"
+        f"Fertilizer Advice: {info.get('fertilizer', 'Use balanced NPK nutrition.')}\n"
+        f"Irrigation Advice: {info.get('irrigation', 'Avoid overwatering.')}\n"
+        f"Prevention: {info.get('prevention', 'Monitor crops regularly.')}"
+    )
+
+
 @assistant_bp.route("/assistant", methods=["POST"])
 def assistant():
+    try:
+        user_query = (request.form.get("message") or "").strip()
+        user_id = request.form.get("user_id", 1, type=int) or 1
+        previous_chats = get_last_chat(user_id)
+        crop = (request.form.get("crop") or "").strip().lower()
 
-    user_query = request.form.get("message", "")
-    previous_chats = get_last_chat(1)
-    crop = request.form.get("crop")
+        uploaded_file = request.files.get("file") or request.files.get("image")
 
-    uploaded_file = request.files.get("file")
+        disease = None
+        confidence = None
+        inferred_crop = crop or extract_crop(user_query) or ""
+        saved_crop = inferred_crop.capitalize() if inferred_crop else "General"
 
-    disease = None
-    confidence = None
+        # ---------------- IMAGE PREDICTION ---------------- #
+        if uploaded_file and uploaded_file.filename:
+            use_potato = crop == "potato" or (not crop and "potato" in user_query.lower())
+            if use_potato:
+                disease, confidence = predict_disease_image(potato_model, uploaded_file, POTATO_CLASSES)
+                saved_crop = "Potato"
+                inferred_crop = "potato"
+            else:
+                disease, confidence = predict_disease_image(tomato_model, uploaded_file, tomato_classes)
+                saved_crop = "Tomato"
+                inferred_crop = "tomato"
 
-    # ---------------- IMAGE PREDICTION ---------------- #
+        chat_memory = ""
+        for chat in previous_chats:
+            chat_memory += f"\nUser: {chat['question']}\nAI: {chat['answer']}\n"
 
-    if uploaded_file:
+        # ---------------- RAG & CROP MEMORY CONTEXT ---------------- #
+        rag_query = " ".join(part for part in (user_query, disease) if part).strip()
+        rag_context = ""
+        if rag_query:
+            try:
+                docs = similarity_search(rag_query, k=3)
+                rag_context = "\n".join(doc for doc in docs if doc)
+            except Exception:
+                rag_context = ""
 
-        temp_path = "temp.jpg"
+        crop_memory_text = ""
+        if inferred_crop:
+            mem = get_crop_memory(user_id, inferred_crop)
+            if mem:
+                crop_memory_text = (
+                    f"Previous Crop Memory ({mem['crop']}): "
+                    f"Issue={mem['issue']}, Recommendation={mem['recommendation']}"
+                )
 
-        uploaded_file.save(temp_path)
-        img = image.load_img(
-            temp_path,
-            target_size=(224, 224)
+        safety_rules = (
+            "Keep language simple and farmer-friendly. "
+            "Avoid unsupported chemical pesticide or fertilizer dosages; recommend following product labels, "
+            "soil testing, and consulting a local agricultural officer or expert when necessary."
         )
-        img_array = image.img_to_array(img)
-        img_array = preprocess_input(img_array)
-        img_array = np.expand_dims(img_array, axis=0)
 
-        if crop == "tomato":
-
-            prediction = tomato_model.predict(img_array)
-            predicted_index = np.argmax(prediction)
-            disease = tomato_classes[predicted_index]
-            confidence = round(float(np.max(prediction)) * 100, 2)
-
-        elif crop == "potato":
-            prediction = potato_model.predict(img_array)
-            predicted_index = np.argmax(prediction)
-            disease = POTATO_CLASSES[predicted_index]
-            confidence = round(float(np.max(prediction)) * 100, 2)
-        # Delete temp image
-        os.remove(temp_path)
-
-    chat_memory = ""
-
-    for chat in previous_chats:
-
-         chat_memory += f"""
-User: {chat['question']}
-AI: {chat['answer']}
-"""
-
-    # ---------------- PROMPT CREATION ---------------- #
-
-    prompt = ""
-
-    # IMAGE + TEXT
-    if disease and user_query:
-
-        prompt = f"""
+        # ---------------- PROMPT CREATION ---------------- #
+        if disease and user_query:
+            prompt = f"""
 You are AgroIntel AI Smart Farming Assistant.
 
 Recent Conversation Context:
 {chat_memory}
+
+{crop_memory_text}
+
+Agriculture Knowledge Base (RAG Context):
+{rag_context}
 
 Detected Disease:
 {disease}
@@ -110,51 +110,18 @@ Farmer Question:
 {user_query}
 
 Give response in SHORT and SIMPLE farmer-friendly format.
-
-Rules:
-- Maximum 8 points only
-- Use easy English
-- No long paragraphs
-- Keep answer practical
-- Use emoji headings
-- Focus on direct solution
-- Avoid unnecessary explanation
-
-Format:
-
-🌱 Problem:
-(one short line)
-
-🦠 Disease:
-(one line)
-
-⚠ Possible Reason:
-- point 1
-- point 2
-
-💊 Recommended Medicine:
-- medicine name
-- spray advice
-
-🌿 Fertilizer Advice:
-- fertilizer suggestion
-
-💧 Irrigation Advice:
-- watering advice
-
-🛡 Prevention:
-- prevention tips
-
-Keep response short and clean.
+Rules: Maximum 8 points only, easy English, emoji headings, practical solution. {safety_rules}
 """
-
-    # ONLY IMAGE
-    elif disease:
-
-        prompt = f"""
+        elif disease:
+            prompt = f"""
 You are AgroIntel AI Smart Farming Assistant.
 Recent Conversation Context:
 {chat_memory}
+
+{crop_memory_text}
+
+Agriculture Knowledge Base (RAG Context):
+{rag_context}
 
 Detected Disease:
 {disease}
@@ -162,108 +129,63 @@ Detected Disease:
 Confidence:
 {confidence}%
 
-Give response in SHORT and SIMPLE farmer-friendly format.
-
-Rules:
-- Maximum 8 points only
-- Use easy English
-- No long paragraphs
-- Keep answer practical
-- Use emoji headings
-- Focus on direct solution
-
-Format:
-
-🌱 Problem:
-(one short line)
-
-🦠 Disease:
-(one line)
-
-💊 Recommended Medicine:
-- medicine name
-- spray advice
-
-🌿 Fertilizer Advice:
-- fertilizer suggestion
-
-💧 Irrigation Advice:
-- watering advice
-
-🛡 Prevention:
-- prevention tips
+Give response in SHORT and SIMPLE farmer-friendly format with Medicine, Fertilizer, Irrigation, and Prevention tips.
+{safety_rules}
 """
-
-    # ONLY TEXT
-    elif user_query:
-
-        prompt = f"""
+        elif user_query:
+            prompt = f"""
 You are AgroIntel AI Smart Farming Assistant.
 Recent Conversation Context:
 {chat_memory}
 
+{crop_memory_text}
+
+Agriculture Knowledge Base (RAG Context):
+{rag_context}
+
 Farmer Question:
 {user_query}
 
-Give response in SHORT and SIMPLE farmer-friendly format.
-
-Rules:
-- Maximum 8 points only
-- Use easy English
-- No long paragraphs
-- Keep answer practical
-- Use emoji headings
-- Focus on direct solution
-- Avoid unnecessary explanation
-
-Format:
-
-🌱 Problem:
-(one short line)
-
-⚠ Possible Reason:
-- point 1
-- point 2
-
-💊 Recommended Medicine:
-- medicine name
-- spray advice
-
-🌿 Fertilizer Advice:
-- fertilizer suggestion
-
-💧 Irrigation Advice:
-- watering advice
-
-🛡 Prevention:
-- prevention tips
-
-Keep response short and clean.
+Give response in SHORT and SIMPLE farmer-friendly format tailored to the exact question, with Problem, Possible Reason, Recommended Medicine/Control, Fertilizer Advice, Irrigation Advice, and Prevention.
+{safety_rules}
 """
+        else:
+            return jsonify({"reply": "Please upload image or ask question."})
 
-    else:
+        # ---------------- GEMINI RESPONSE ---------------- #
+        ok, ai_reply, error_msg = call_gemini(prompt)
+        if not ok:
+            if disease:
+                ai_reply = _format_disease_fallback(disease, confidence)
+            else:
+                return jsonify({
+                    "error": error_msg,
+                    "reply": error_msg,
+                    "disease": disease,
+                    "confidence": confidence
+                }), 502
+
+        save_ai_chat(
+            user_id=user_id,
+            crop=saved_crop,
+            symptom=disease if disease else "",
+            question=user_query or f"Image scan ({saved_crop})",
+            answer=ai_reply
+        )
+
+        if inferred_crop:
+            save_crop_memory(
+                user_id=user_id,
+                crop=inferred_crop,
+                issue=disease or user_query[:120],
+                recommendation=ai_reply[:200]
+            )
 
         return jsonify({
-            "reply": "Please upload image or ask question."
+            "reply": ai_reply,
+            "disease": disease,
+            "confidence": confidence
         })
 
-    # ---------------- GEMINI RESPONSE ---------------- #
-
-    ai_reply = ask_ai(prompt)
-
-    save_ai_chat(
-    user_id=1,
-    crop="Tomato",
-    symptom=disease if disease else "",
-    question=user_query,
-    answer=ai_reply
-)
-    print("CHAT SAVED SUCCESSFULLY")
-
-    # ---------------- FINAL RESPONSE ---------------- #
-
-    return jsonify({
-        "reply": ai_reply,
-        "disease": disease,
-        "confidence": confidence
-    })
+    except Exception as e:
+        return jsonify({"error": str(e), "reply": "Assistant encountered an error."}), 500
